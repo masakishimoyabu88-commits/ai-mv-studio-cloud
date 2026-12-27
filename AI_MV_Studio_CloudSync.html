@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI MV Studio - Mini</title>
+<style>
+:root{color-scheme:dark;--bg:#10131d;--panel:#1a2030;--line:#30394d;--accent:#6e9cff;--text:#edf2ff;--muted:#9ba8c0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);background:#151a27;position:sticky;top:0;z-index:3}
+h1{font-size:18px;margin:0}header small{color:var(--muted)}button,.filebtn,select,input,textarea{font:inherit}
+button,.filebtn{background:#26334d;color:var(--text);border:1px solid #435475;border-radius:8px;padding:8px 12px;cursor:pointer}
+button.primary{background:#356bd5;border-color:#5689ed}button:disabled{opacity:.4;cursor:not-allowed}
+main{display:grid;grid-template-columns:290px minmax(300px,1fr) 310px;gap:12px;padding:12px;max-width:1600px;margin:auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+h2{font-size:14px;margin:0 0 10px;color:#c9d7f3}.field{margin:10px 0}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+input[type=text],input[type=number],select,textarea{width:100%;background:#101624;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px}
+textarea{min-height:160px;resize:vertical;line-height:1.5}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.row button{flex:0 0 auto}
+#stage{position:relative;background:linear-gradient(135deg,#342b4c,#182a48);aspect-ratio:16/9;border-radius:10px;overflow:hidden;display:grid;place-items:center}
+#visual{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}#lyric{position:absolute;left:5%;right:5%;bottom:11%;text-align:center;font-size:32px;font-weight:800;color:white;text-shadow:0 2px 5px #000,0 0 12px #000;white-space:pre-wrap;pointer-events:none}
+@keyframes lyricFade{from{opacity:0}to{opacity:1}}
+@keyframes lyricPop{0%{opacity:0;transform:scale(.45)}70%{transform:scale(1.12)}100%{opacity:1;transform:scale(1)}}
+@keyframes lyricUp{from{opacity:0;transform:translateY(55px)}to{opacity:1;transform:translateY(0)}}
+@keyframes lyricDown{from{opacity:0;transform:translateY(-55px)}to{opacity:1;transform:translateY(0)}}
+@keyframes lyricZoom{from{opacity:0;transform:scale(1.8)}to{opacity:1;transform:scale(1)}}
+@keyframes lyricBounce{0%{opacity:0;transform:translateY(35px)}55%{opacity:1;transform:translateY(-13px)}75%{transform:translateY(6px)}100%{transform:translateY(0)}}
+@keyframes lyricGlow{0%{opacity:0;text-shadow:0 0 2px currentColor}50%{opacity:1;text-shadow:0 0 22px currentColor,0 0 38px currentColor}100%{opacity:1;text-shadow:0 2px 5px #000,0 0 14px currentColor}}
+@keyframes lyricType{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.lyric-fade{animation:lyricFade .65s ease both}.lyric-pop{animation:lyricPop .55s cubic-bezier(.2,.8,.2,1) both}
+.lyric-slideUp{animation:lyricUp .55s ease-out both}.lyric-slideDown{animation:lyricDown .55s ease-out both}
+.lyric-zoom{animation:lyricZoom .6s cubic-bezier(.16,1,.3,1) both}.lyric-glow{animation:lyricGlow .9s ease-out both}
+.lyric-bounce{animation:lyricBounce .7s cubic-bezier(.3,1.5,.5,1) both}.lyric-type{animation:lyricType 1s steps(18,end) both}
+#stage.empty:after{content:"音声と画像を読み込むと、ここにプレビューが表示されます";color:#c2cbe0;text-align:center;padding:20px}
+.timeline{margin-top:12px;overflow:auto}.track{display:flex;gap:5px;min-height:42px;align-items:center;border-top:1px solid var(--line);padding:7px 0}.track strong{width:78px;flex:0 0 78px;font-size:11px;color:var(--muted)}
+.clip{background:#293b61;border:1px solid #496ba7;border-radius:6px;padding:7px 9px;min-width:85px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-size:11px}
+.clip.active{outline:2px solid #9fc0ff;background:#36558b}
+#items{max-height:360px;overflow:auto}.lyricItem{display:grid;grid-template-columns:1fr auto;gap:5px;padding:8px;border-bottom:1px solid var(--line);cursor:pointer}.lyricItem.active{background:#293b61}.lyricItem small{color:var(--muted)}
+.muted{color:var(--muted);font-size:12px}.range{width:100%}.hidden{display:none}
+@media(max-width:950px){main{grid-template-columns:1fr}.panel{width:100%}#items{max-height:220px}header{flex-wrap:wrap}}
+</style></head>
+<body>
+<header><h1>🎬 AI MV Studio</h1><small>Mini prototype · ローカル編集版</small><span style="flex:1"></span><button id="exportSrt">SRTを書き出す</button><button class="primary" id="exportVideo">動画を書き出す（WebM）</button></header>
+<main>
+<section class="panel">
+<h2>① 素材・歌詞</h2>
+<div class="field"><label>音声ファイル（MP3 / WAV）</label><input id="audioFile" type="file" accept="audio/*"></div>
+<div class="field"><label>背景画像（複数選択可）</label><input id="imageFiles" type="file" accept="image/*" multiple></div>
+<div class="field"><label>歌詞を入力（1行＝1字幕）</label><textarea id="lyrics" placeholder="夜空に響く声&#10;君と見たあの景色&#10;明日へ走り出そう"></textarea></div>
+<div class="row"><button id="makeLines" class="primary">歌詞行を作成</button><button id="loadSrt">SRTを読み込む</button><input id="srtFile" class="hidden" type="file" accept=".srt,.txt"></div>
+<p class="muted">歌詞行を作成後、各行の「ここで開始」を押して音楽に合わせてタイミングを記録します。</p>
+
+<div class="panel" style="margin:12px 0;padding:12px;background:#141b2a">
+ <strong>☁️ AIクラウド自動同期</strong>
+ <p class="muted">曲をクラウドAIに送り、認識した歌声と入力済み歌詞を照合して字幕タイミングを自動設定します。APIキーはサーバー側に置きます。</p>
+ <div class="field"><label>AI同期API URL</label><input id="cloudApiUrl" type="text" value="/api/align"></div>
+ <div class="row"><button id="cloudAutoSync" class="primary">✨ AIで自動同期</button><button id="cloudCancel" disabled>キャンセル</button></div>
+ <div id="cloudSyncStatus" class="muted" style="margin-top:8px">サーバー設定後に利用できます。</div>
+</div>
+<div id="items"></div>
+</section>
+<section class="panel">
+<h2>② プレビュー・タイムライン</h2>
+<div id="stage" class="empty"><img id="visual" class="hidden"><div id="lyric"></div></div>
+<div class="row" style="margin-top:10px"><button id="play" class="primary">▶ 再生</button><button id="pause">Ⅱ 停止</button><button id="mark">● 選択行の開始時刻を記録</button></div>
+<div class="panel" style="margin-top:10px;padding:10px;background:#141b2a">
+<strong>🎤 1回再生・歌詞タイミング同期</strong>
+<p class="muted">曲を再生し、歌詞が聞こえ始めるたびに「次の歌詞を記録」を押してください。押した時刻を順番に記録し、各字幕の表示区間を自動設定します。</p>
+<div class="row">
+<button id="syncStart" class="primary">同期モード開始</button>
+<button id="syncNext" disabled>次の歌詞を記録</button>
+<button id="syncFinish" disabled>同期を完了</button>
+</div>
+<div class="muted" id="syncStatus" style="margin-top:7px">未開始：歌詞行を作成してから同期モードを開始してください。</div>
+</div>
+<div class="field"><label>再生位置 <span id="clock">00:00.0</span> / <span id="duration">00:00</span></label><input id="seek" class="range" type="range" min="0" max="1000" value="0"></div>
+<div class="timeline"><div class="track"><strong>歌詞</strong><div id="lyricTrack" class="row"></div></div><div class="track"><strong>画像</strong><div id="imageTrack" class="row"></div></div><div class="track"><strong>音声</strong><span class="muted" id="audioName">未読み込み</span></div></div>
+<audio id="audio"></audio><div id="exportStatus" class="muted" style="margin-top:8px" aria-live="polite">動画を書き出すとWebMファイルを保存します。</div>
+</section>
+<aside class="panel">
+<h2>③ 歌詞・演出設定</h2>
+<div class="field"><label>選択中の歌詞</label><input id="selectedText" type="text" placeholder="歌詞を選択"></div>
+<div class="row"><div class="field"><label>開始（秒）</label><input id="start" type="number" min="0" step=".05" value="0"></div><div class="field"><label>終了（秒）</label><input id="end" type="number" min="0" step=".05" value="4"></div></div>
+<div class="field"><label>フォントを検索・選択（約200種類）</label><input id="fontSearch" type="text" placeholder="例：Noto Sans JP、明朝、丸ゴシック"></div>
+<div class="field"><label>フォント</label><select id="fontFamily"><option value="Noto Sans JP">Noto Sans JP（標準）</option></select><small class="muted" id="fontStatus">フォント一覧を準備しています…</small></div>
+<div class="field"><label>自分のフォントファイルを追加（.ttf / .otf / .woff2）</label><input id="customFont" type="file" accept=".ttf,.otf,.woff,.woff2"></div>
+<div class="field">
+<label>文字サイズ（px）</label>
+<div class="row" style="align-items:center">
+<input id="fontSize" type="range" min="10" max="80" value="24" class="range">
+<input id="fontSizeNumber" type="number" min="10" max="80" value="24" style="max-width:76px">
+</div>
+<div class="row" style="margin-top:6px">
+<button type="button" class="sizePreset" data-size="18">小 18</button>
+<button type="button" class="sizePreset" data-size="24">標準 24</button>
+<button type="button" class="sizePreset" data-size="32">大 32</button>
+<button type="button" class="sizePreset" data-size="44">特大 44</button>
+</div>
+<small class="muted">スライダーまたは数値入力で10〜80pxに調整できます。</small>
+</div>
+<div class="field"><label>文字色</label><input id="fontColor" type="color" value="#ffffff"></div>
+<div class="field"><label>表示位置</label><select id="position"><option value="bottom">下</option><option value="center">中央</option><option value="top">上</option></select></div>
+<div class="field"><label>文字エフェクト</label><select id="effect">
+<option value="none">なし</option>
+<option value="fade">フェードイン</option>
+<option value="pop">ポップアップ</option>
+<option value="slideUp">下からスライド</option>
+<option value="slideDown">上からスライド</option>
+<option value="zoom">ズームイン</option>
+<option value="glow">発光・ネオン</option>
+<option value="bounce">弾む</option>
+<option value="type">タイプライター風</option>
+</select></div>
+<div class="field"><label>演出の強さ</label><input id="effectStrength" type="range" min="1" max="10" value="5" class="range"></div>
+<div class="row"><button id="apply" class="primary">設定を反映</button><button id="delete">行を削除</button></div>
+<hr style="border-color:var(--line);margin:16px 0">
+<h2>画像の切り替え</h2><p class="muted">画像クリップを選択して、開始・終了時刻を設定できます。</p>
+<div class="field"><label>選択画像</label><select id="imageSelect"><option value="">画像なし</option></select></div>
+<div class="row"><div class="field"><label>開始（秒）</label><input id="imgStart" type="number" value="0" min="0" step=".1"></div><div class="field"><label>終了（秒）</label><input id="imgEnd" type="number" value="8" min="0" step=".1"></div></div>
+<button id="addImage">画像区間を追加</button>
+<p class="muted">※この試作品はブラウザ内で動作します。素材はサーバーに送信されません。</p>
+</aside></main>
+<script>
+const $=id=>document.getElementById(id), audio=$('audio');
+let lines=[], images=[], clips=[], selected=-1, imageUrls=[], raf=0;
+const fmt=s=>{s=Math.max(0,Number(s)||0);return String(Math.floor(s/60)).padStart(2,'0')+':'+(s%60).toFixed(1).padStart(4,'0')};
+function render(){
+ $('items').innerHTML='';$('lyricTrack').innerHTML='';
+ lines.forEach((l,i)=>{let d=document.createElement('div');d.className='lyricItem'+(i===selected?' active':'');d.innerHTML=`<div>${esc(l.text)}<br><small>${fmt(l.start)} → ${fmt(l.end)}</small></div><button>開始</button>`;d.onclick=()=>choose(i);d.querySelector('button').onclick=e=>{e.stopPropagation();l.start=audio.currentTime||0;l.end=Math.max(l.end,l.start+2);choose(i);render()};$('items').append(d);
+ let c=document.createElement('span');c.className='clip'+(i===selected?' active':'');c.textContent=l.text;c.title=l.text;c.onclick=()=>choose(i);$('lyricTrack').append(c)});
+ $('imageTrack').innerHTML='';clips.forEach(c=>{let el=document.createElement('span');el.className='clip';el.textContent=c.name;el.onclick=()=>{ $('imgStart').value=c.start;$('imgEnd').value=c.end;$('imageSelect').value=String(c.index)};$('imageTrack').append(el)});
+ updatePreview();
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function choose(i){selected=i;let l=lines[i];$('selectedText').value=l.text;$('start').value=l.start;$('end').value=l.end;render()}
+$('makeLines').onclick=()=>{lines=$('lyrics').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((text,i)=>({text,start:i*4,end:i*4+3.8}));selected=lines.length?0:-1;render();if(selected>=0)choose(0)};
+$('audioFile').onchange=e=>{let f=e.target.files[0];if(!f)return;audio.src=URL.createObjectURL(f);$('audioName').textContent=f.name;audio.onloadedmetadata=()=>{$('duration').textContent=fmt(audio.duration);$('seek').max=audio.duration*10}};
+$('imageFiles').onchange=e=>{images=[];imageUrls.forEach(URL.revokeObjectURL);imageUrls=[];[...e.target.files].forEach((f,i)=>{let url=URL.createObjectURL(f);imageUrls.push(url);images.push({name:f.name,url});let o=document.createElement('option');o.value=i;o.textContent=f.name;$('imageSelect').append(o)})};
+
+let syncActive=false,syncIndex=0,syncMarks=[];
+function syncStatus(msg){$('syncStatus').textContent=msg}
+$('syncStart').onclick=()=>{
+ if(!audio.src){syncStatus('先にMP3またはWAVを読み込んでください。');return}
+ if(!lines.length){syncStatus('先に歌詞を入力して「歌詞行を作成」またはSRTを読み込んでください。');return}
+ syncActive=true;syncIndex=0;syncMarks=[];
+ $('syncNext').disabled=false;$('syncFinish').disabled=false;
+ $('syncNext').textContent='1行目の開始を記録';
+ audio.currentTime=0;audio.play().then(()=>syncStatus(`同期中：1/${lines.length}行目「${lines[0].text}」が歌い始めた瞬間にボタンを押してください。`)).catch(()=>syncStatus('再生できませんでした。もう一度開始してください。'));
+};
+$('syncNext').onclick=()=>{
+ if(!syncActive)return;
+ if(syncIndex>=lines.length){syncStatus('すべての歌詞を記録しました。「同期を完了」を押してください。');$('syncNext').disabled=true;return}
+ const t=audio.currentTime;
+ syncMarks.push(t);
+ syncIndex++;
+ if(syncIndex<lines.length){
+  $('syncNext').textContent=`${syncIndex+1}行目の開始を記録`;
+  syncStatus(`記録済み ${syncIndex}/${lines.length}行。次：「${lines[syncIndex].text}」の歌い出しで押してください。`);
+ }else{
+  $('syncNext').disabled=true;
+  syncStatus(`全${lines.length}行の開始時刻を記録しました。曲が終わったら「同期を完了」を押してください。`);
+ }
+};
+$('syncFinish').onclick=()=>{
+ if(!syncMarks.length){syncStatus('まだ記録がありません。');return}
+ for(let i=0;i<syncMarks.length;i++){
+  lines[i].start=syncMarks[i];
+  lines[i].end=i+1<syncMarks.length?Math.max(syncMarks[i]+.15,syncMarks[i+1]-.04):(Number.isFinite(audio.duration)?audio.duration:syncMarks[i]+4);
+ }
+ // Unrecorded remaining lyric lines receive a conservative estimated duration after the last mark.
+ if(syncMarks.length<lines.length){
+  const last=syncMarks[syncMarks.length-1],remaining=lines.length-syncMarks.length;
+  const finish=Number.isFinite(audio.duration)?audio.duration:last+remaining*3.5;
+  const step=Math.max(1,(finish-last)/remaining);
+  for(let i=syncMarks.length;i<lines.length;i++){lines[i].start=last+(i-syncMarks.length)*step;lines[i].end=Math.min(finish,lines[i].start+step-.04)}
+ }
+ syncActive=false;audio.pause();$('syncNext').disabled=true;$('syncFinish').disabled=true;
+ render();syncStatus(`同期設定を反映しました。${syncMarks.length}/${lines.length}行は再生中に記録、残りは自動推定です。必要なら個別に微調整してください。`);
+};
+audio.addEventListener('ended',()=>{if(syncActive)syncStatus('曲が終了しました。「同期を完了」を押してタイミングを反映してください。')});
+
+$('play').onclick=()=>audio.play();$('pause').onclick=()=>audio.pause();
+$('mark').onclick=()=>{if(selected<0)return;lines[selected].start=audio.currentTime;lines[selected].end=Math.max(lines[selected].end,lines[selected].start+2);$('start').value=lines[selected].start;$('end').value=lines[selected].end;render()};
+$('apply').onclick=()=>{if(selected<0)return;lines[selected]={text:$('selectedText').value,start:+$('start').value,end:+$('end').value};render()};
+$('delete').onclick=()=>{if(selected<0)return;lines.splice(selected,1);selected=-1;render()};
+$('fontColor').oninput=updatePreview;$('position').onchange=updatePreview;$('effect').onchange=()=>{lastLyricKey='';updatePreview()};$('effectStrength').oninput=updatePreview;
+$('addImage').onclick=()=>{let i=+$('imageSelect').value;if(!images[i])return;clips.push({index:i,name:images[i].name,start:+$('imgStart').value,end:+$('imgEnd').value});render()};
+
+const GOOGLE_FONTS = ["Noto Sans JP", "Noto Serif JP", "M PLUS 1p", "M PLUS Rounded 1c", "Kosugi", "Kosugi Maru", "Sawarabi Gothic", "Sawarabi Mincho", "Zen Kaku Gothic New", "Zen Old Mincho", "Zen Maru Gothic", "Shippori Mincho", "Shippori Antique", "BIZ UDPGothic", "BIZ UDGothic", "BIZ UDPMincho", "Kaisei Decol", "Kaisei Opti", "Kaisei HarunoUmi", "Kaisei Tokumin", "Klee One", "Yomogi", "DotGothic16", "Hachi Maru Pop", "Potta One", "Rampart One", "Reggae One", "RocknRoll One", "Stick", "Train One", "Dela Gothic One", "Yuji Boku", "Yuji Syuku", "Yuji Mai", "Zen Kurenaido", "Zen Antique", "Zen Antique Soft", "New Tegomin", "Chokokutai", "Darumadrop One", "Roboto", "Open Sans", "Lato", "Montserrat", "Oswald", "Raleway", "Poppins", "Inter", "Nunito", "Nunito Sans", "Merriweather", "Playfair Display", "Lora", "PT Sans", "PT Serif", "Ubuntu", "Rubik", "Work Sans", "DM Sans", "DM Serif Display", "Bebas Neue", "Anton", "Archivo", "Barlow", "Barlow Condensed", "Fira Sans", "Fira Code", "Source Sans 3", "Source Serif 4", "Source Code Pro", "IBM Plex Sans", "IBM Plex Serif", "IBM Plex Mono", "Manrope", "Mulish", "Karla", "Cabin", "Josefin Sans", "Quicksand", "Comfortaa", "Exo 2", "Orbitron", "Rajdhani", "Titillium Web", "Teko", "Russo One", "Righteous", "Black Ops One", "Press Start 2P", "Audiowide", "Chakra Petch", "Share Tech Mono", "Space Grotesk", "Space Mono", "Syne", "Outfit", "Sora", "Urbanist", "Lexend", "Red Hat Display", "Red Hat Text", "Plus Jakarta Sans", "Albert Sans", "Archivo Black", "Cinzel", "Cormorant Garamond", "EB Garamond", "Libre Baskerville", "Bodoni Moda", "Abril Fatface", "Prata", "Spectral", "Crimson Text", "Cardo", "Old Standard TT", "Fraunces", "Bitter", "Arvo", "Zilla Slab", "Roboto Slab", "Rokkitt", "Vollkorn", "Alegreya", "Alegreya Sans", "Pacifico", "Lobster", "Dancing Script", "Great Vibes", "Satisfy", "Caveat", "Kalam", "Patrick Hand", "Permanent Marker", "Shadows Into Light", "Indie Flower", "Amatic SC", "Architects Daughter", "Handlee", "Gochi Hand", "Gloria Hallelujah", "Bangers", "Luckiest Guy", "Fredoka", "Lilita One", "Bowlby One SC", "Bungee", "Bungee Shade", "Monoton", "Fascinate", "Faster One", "Rye", "Special Elite", "Alfa Slab One", "Staatliches", "Passion One", "League Spartan", "League Gothic", "Acme", "Asap", "Assistant", "Bree Serif", "Chivo", "Commissioner", "Didact Gothic", "Dosis", "Encode Sans", "Epilogue", "Hind", "Jost", "Kanit", "Maven Pro", "Monda", "Overpass", "Oxygen", "Questrial", "Signika", "Varela Round", "Yanone Kaffeesatz", "Zeyada", "Allura", "Alex Brush", "Bad Script", "Cookie", "Courgette", "Marck Script", "Neucha", "Noto Sans", "Noto Serif", "Noto Sans Mono", "Noto Serif Display", "Roboto Condensed", "Roboto Mono", "Atkinson Hyperlegible", "Figtree", "Onest", "Instrument Sans", "Instrument Serif", "Newsreader", "Literata", "Bricolage Grotesque", "DM Mono", "Recursive", "Anybody", "Calistoga", "Concert One", "Days One", "Fjalla One", "Gabarito", "Geologica", "Jura", "Michroma", "Oxanium", "Quantico", "Saira", "Saira Condensed", "Silkscreen", "Syncopate", "Tomorrow", "Turret Road", "Wallpoet", "Wix Madefor Display"];
+let customFontUrl=null;
+function loadGoogleFont(name){
+ if(document.getElementById('gf-'+name.replace(/[^a-z0-9]/gi,'')))return;
+ const link=document.createElement('link');link.id='gf-'+name.replace(/[^a-z0-9]/gi,'');
+ link.rel='stylesheet';
+ link.href='https://fonts.googleapis.com/css2?family='+name.trim().replace(/ /g,'+')+':wght@400;500;600;700;800&display=swap';
+ document.head.appendChild(link);
+}
+function populateFonts(filter=''){
+ const sel=$('fontFamily'),q=filter.toLowerCase(),current=sel.value;
+ sel.innerHTML='';
+ const jp=document.createElement('optgroup');jp.label='日本語フォント';
+ const latin=document.createElement('optgroup');latin.label='欧文・デザインフォント';
+ const jpPattern=/JP|M PLUS|Kosugi|Sawarabi|Zen |Shippori|BIZ |Kaisei|Klee|Yomogi|DotGothic|Hachi|Potta|Rampart|Reggae|RocknRoll|Stick|Train One|Dela|Yuji|New Tegomin|Chokokutai|Darumadrop/;
+ GOOGLE_FONTS.filter(n=>n.toLowerCase().includes(q)).forEach(n=>{
+  const o=document.createElement('option');o.value=n;o.textContent=n;(jpPattern.test(n)?jp:latin).append(o);
+ });
+ if(jp.children.length)sel.append(jp);if(latin.children.length)sel.append(latin);
+ if([...sel.options].some(o=>o.value===current))sel.value=current;
+ else if(sel.options.length)sel.selectedIndex=0;
+ $('fontStatus').textContent=sel.options.length+'種類を表示中。選ぶとオンラインで読み込みます。';
+}
+$('fontSearch').addEventListener('input',e=>populateFonts(e.target.value));
+$('fontFamily').addEventListener('change',()=>{loadGoogleFont($('fontFamily').value);updatePreview()});
+function setFontSize(v){
+ const n=Math.max(10,Math.min(80,Number(v)||24));
+ $('fontSize').value=n;$('fontSizeNumber').value=n;updatePreview();
+}
+$('fontSize').addEventListener('input',e=>setFontSize(e.target.value));
+$('fontSizeNumber').addEventListener('change',e=>setFontSize(e.target.value));
+document.querySelectorAll('.sizePreset').forEach(b=>b.addEventListener('click',()=>setFontSize(b.dataset.size)));
+
+$('customFont').addEventListener('change',e=>{
+ const f=e.target.files[0];if(!f)return;
+ if(customFontUrl)URL.revokeObjectURL(customFontUrl);
+ customFontUrl=URL.createObjectURL(f);
+ const face=new FontFace('MyCustomFont',`url("${customFontUrl}")`);
+ face.load().then(font=>{
+  document.fonts.add(font);const o=document.createElement('option');o.value='MyCustomFont';o.textContent='追加フォント：'+f.name;
+  $('fontFamily').add(o);$('fontFamily').value='MyCustomFont';updatePreview();$('fontStatus').textContent='カスタムフォントを読み込みました。';
+ }).catch(()=>$('fontStatus').textContent='フォントを読み込めませんでした。');
+});
+populateFonts();
+loadGoogleFont('Noto Sans JP');
+
+let lastLyricKey='';
+function updatePreview(){
+ let t=audio.currentTime||0;
+ let l=lines.find(x=>t>=x.start&&t<=x.end);
+ const lyric=$('lyric'), key=l?`${lines.indexOf(l)}:${l.text}`:'';
+ if(key!==lastLyricKey){
+   lyric.className='';
+   void lyric.offsetWidth;
+   const fx=$('effect').value;
+   if(l&&fx!=='none')lyric.classList.add('lyric-'+fx);
+   lastLyricKey=key;
+ }
+ lyric.textContent=l?l.text:'';
+ lyric.style.fontSize=$('fontSize').value+'px';
+ lyric.style.fontFamily=`"${$('fontFamily').value}", sans-serif`;
+ lyric.style.color=$('fontColor').value;
+ lyric.style.top=$('position').value==='top'?'8%':$('position').value==='center'?'45%':'auto';
+ lyric.style.bottom=$('position').value==='bottom'?'11%':'auto';
+ const strength=+$('effectStrength').value||5;
+ lyric.style.filter=$('effect').value==='glow'?`drop-shadow(0 0 ${strength*2}px currentColor)`:'none';
+ let c=[...clips].reverse().find(x=>t>=x.start&&t<=x.end);
+ if(c){$('visual').src=images[c.index].url;$('visual').classList.remove('hidden');$('stage').classList.remove('empty')}
+ else{$('visual').classList.add('hidden');$('stage').classList.add('empty')}
+ $('clock').textContent=fmt(t);$('seek').value=t*10
+}
+function tick(){updatePreview();raf=requestAnimationFrame(tick)}tick();
+$('seek').oninput=()=>{audio.currentTime=+$('seek').value/10;updatePreview()};
+$('exportSrt').onclick=()=>{let s=lines.map((l,i)=>`${i+1}\n${srtTime(l.start)} --> ${srtTime(l.end)}\n${l.text}\n`).join('\n');download(new Blob([s],{type:'text/plain;charset=utf-8'}),'lyrics.srt')};
+function srtTime(n){let ms=Math.round(n*1000),h=Math.floor(ms/3600000);ms%=3600000;let m=Math.floor(ms/60000);ms%=60000;let s=Math.floor(ms/1000);return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')},${String(ms%1000).padStart(3,'0')}`}
+$('loadSrt').onclick=()=>$('srtFile').click();$('srtFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;let txt=await f.text();let blocks=txt.replace(/\r/g,'').trim().split(/\n\s*\n/);lines=blocks.map(b=>{let a=b.split('\n');let m=a.find(x=>x.includes('-->'));if(!m)return null;let [st,en]=m.split('-->').map(parseSrt);return{text:a.slice(a.indexOf(m)+1).join('\n'),start:st,end:en}}).filter(Boolean);selected=lines.length?0:-1;render()};
+function parseSrt(s){let m=s.trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);return m?+m[1]*3600+ +m[2]*60+ +m[3]+ +('0.'+m[4]):0}
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+
+async function exportActualVideo(){
+ const btn=$('exportVideo'),status=$('exportStatus');
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){
+  status.textContent='このブラウザは動画録画に対応していません。最新版のChromeまたはEdgeでお試しください。';return;
+ }
+ if(!images.length){status.textContent='先に背景画像を1枚以上読み込んでください。';return;}
+ if(!audio.src){status.textContent='先にMP3またはWAVを読み込んでください。';return;}
+ if(!lines.length){status.textContent='先に歌詞を入力して「歌詞行を作成」またはSRTを読み込んでください。';return;}
+ const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;
+ const ctx=canvas.getContext('2d');
+ const videoStream=canvas.captureStream(30);
+ let combined=new MediaStream([...videoStream.getVideoTracks()]);
+ const audioCapture=audio.captureStream?audio.captureStream():(audio.mozCaptureStream?audio.mozCaptureStream():null);
+ if(audioCapture)audioCapture.getAudioTracks().forEach(t=>combined.addTrack(t));
+ const mimeCandidates=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+ const mime=mimeCandidates.find(x=>MediaRecorder.isTypeSupported(x));
+ if(!mime){status.textContent='このブラウザで利用できるWebM録画形式が見つかりません。';return;}
+ let recorder;
+ try{recorder=new MediaRecorder(combined,{mimeType:mime,videoBitsPerSecond:5000000});}
+ catch(e){status.textContent='録画を開始できませんでした：'+e.message;return;}
+ const chunks=[];
+ recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+ const finished=new Promise(resolve=>{recorder.onstop=resolve;recorder.onerror=()=>resolve()});
+ const duration=Number.isFinite(audio.duration)?audio.duration:0;
+ if(!duration){status.textContent='音声の長さを取得できません。音声ファイルを確認してください。';return;}
+ const loadedImages=await Promise.all(images.map(item=>new Promise(resolve=>{
+  const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src=item.url;
+ })));
+ const font=$('fontFamily').value||'sans-serif';
+ try{await document.fonts.load(`700 ${$('fontSize').value}px "${font}"`)}catch(e){}
+ const drawText=(text,x,y,maxWidth,fontSize)=>{
+  ctx.font=`800 ${fontSize}px "${font}", sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+  const words=[...text];let linesOut=[],line='';
+  for(const ch of words){const test=line+ch;if(ctx.measureText(test).width>maxWidth&&line){linesOut.push(line);line=ch}else line=test}
+  if(line)linesOut.push(line);
+  const lineH=fontSize*1.25,startY=y-(linesOut.length-1)*lineH/2;
+  linesOut.forEach((str,i)=>{ctx.strokeStyle='rgba(0,0,0,.82)';ctx.lineWidth=Math.max(4,fontSize*.16);ctx.lineJoin='round';ctx.strokeText(str,640,startY+i*lineH,maxWidth);ctx.fillText(str,640,startY+i*lineH,maxWidth)});
+ };
+ let rafId=0, stopped=false;
+ const startAt=performance.now();
+ function paint(now){
+  if(stopped)return;
+  const t=audio.currentTime||0;
+  const clip=[...clips].reverse().find(c=>t>=c.start&&t<=c.end);
+  let imageIndex=clip?clip.index:0;
+  const im=loadedImages[imageIndex];
+  ctx.fillStyle='#18233b';ctx.fillRect(0,0,1280,720);
+  if(im){
+   const scale=Math.min(1280/im.width,720/im.height);
+   const w=im.width*scale,h=im.height*scale;
+   ctx.drawImage(im,(1280-w)/2,(720-h)/2,w,h);
+  }
+  const lyric=lines.find(l=>t>=l.start&&t<=l.end);
+  if(lyric){
+   const fx=$('effect').value,strength=+$('effectStrength').value||5;
+   const span=Math.max(.01,lyric.end-lyric.start),elapsed=Math.max(0,t-lyric.start);
+   let alpha=1,scale=1,offsetY=0;
+   if(fx==='fade')alpha=Math.min(1,elapsed/.65);
+   if(fx==='pop'){const p=Math.min(1,elapsed/.55);scale=.45+.55*(1-Math.pow(1-p,3));}
+   if(fx==='slideUp')offsetY=55*(1-Math.min(1,elapsed/.55));
+   if(fx==='slideDown')offsetY=-55*(1-Math.min(1,elapsed/.55));
+   if(fx==='zoom'){const p=Math.min(1,elapsed/.6);scale=1.8-.8*p;alpha=p;}
+   if(fx==='bounce'){const p=Math.min(1,elapsed/.7);offsetY=35*(1-p)-Math.sin(p*Math.PI*2)*12*(1-p);alpha=Math.min(1,p*3);}
+   if(fx==='glow'){ctx.shadowColor=$('fontColor').value;ctx.shadowBlur=strength*3;}
+   if(fx==='type'){const count=Math.max(1,Math.ceil(lyric.text.length*Math.min(1,elapsed/1)));lyric.text=lyric.text;ctx.globalAlpha=1;ctx.fillStyle=$('fontColor').value;ctx.shadowColor='black';ctx.shadowBlur=8;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`800 ${$('fontSize').value}px "${font}",sans-serif`;ctx.fillText([...lyric.text].slice(0,count).join(''),640, $('position').value==='top'?100:$('position').value==='center'?360:620,1120);}
+   else{
+    ctx.save();ctx.globalAlpha=alpha;ctx.translate(640,360+offsetY);ctx.scale(scale,scale);ctx.translate(-640,-360);
+    ctx.fillStyle=$('fontColor').value;ctx.shadowColor='rgba(0,0,0,.9)';ctx.shadowBlur=12;ctx.shadowOffsetY=4;
+    let y=$('position').value==='top'?100:$('position').value==='center'?360:620;
+    drawText(lyric.text,640,y,1120,+$('fontSize').value);
+    ctx.restore();
+   }
+   ctx.shadowBlur=0;ctx.shadowOffsetY=0;ctx.globalAlpha=1;
+  }
+  rafId=requestAnimationFrame(paint);
+ }
+ btn.disabled=true;btn.textContent='動画を生成中…';status.textContent='録画準備中… 音声の再生が始まります。';
+ try{
+  audio.pause();audio.currentTime=0;
+  paint(performance.now());
+  recorder.start(1000);
+  await audio.play();
+  status.textContent='動画を録画しています… 音声が最後まで再生されるまでこの画面を開いたままにしてください。';
+  const progress=setInterval(()=>{
+   status.textContent=`動画を生成中… ${Math.min(100,Math.floor((audio.currentTime/duration)*100))}%`;
+  },500);
+  await new Promise(resolve=>{
+   const check=()=>{if(audio.ended||audio.currentTime>=duration-.05)resolve();else setTimeout(check,250)};check();
+  });
+  clearInterval(progress);stopped=true;cancelAnimationFrame(rafId);
+  recorder.stop();await finished;
+  const blob=new Blob(chunks,{type:mime});
+  if(!blob.size)throw new Error('動画データが空でした。');
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='AI_MV_Studio_export.webm';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  status.textContent=`書き出し完了！ WebM動画（${(blob.size/1024/1024).toFixed(1)} MB）を保存しました。`;
+ }catch(err){
+  stopped=true;cancelAnimationFrame(rafId);
+  if(recorder.state!=='inactive')try{recorder.stop()}catch(e){}
+  status.textContent='動画生成に失敗しました：'+(err&&err.message?err.message:'不明なエラー');
+ }finally{
+  btn.disabled=false;btn.textContent='動画を書き出す（WebM）';
+  videoStream.getTracks().forEach(t=>t.stop());
+ }
+}
+$('exportVideo').onclick=exportActualVideo;
+
+
+let cloudAbortController=null;
+$('cloudCancel').onclick=()=>{if(cloudAbortController)cloudAbortController.abort();$('cloudSyncStatus').textContent='キャンセルしました。';$('cloudAutoSync').disabled=false;$('cloudCancel').disabled=true;};
+$('cloudAutoSync').onclick=async()=>{
+ const status=$('cloudSyncStatus'),btn=$('cloudAutoSync'),file=$('audioFile').files[0];
+ const lyricLines=lines.length?lines.map(x=>x.text):$('lyrics').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(!file){status.textContent='先に音声ファイルを選択してください。';return}
+ if(!lyricLines.length){status.textContent='先に歌詞を入力してください。';return}
+ if(file.size>24*1024*1024){status.textContent='試作版は24MB以下の音声に対応します。';return}
+ cloudAbortController=new AbortController();btn.disabled=true;$('cloudCancel').disabled=false;
+ status.textContent='音声をクラウドAIに送信しています…';
+ try{
+  const form=new FormData();form.append('audio',file);form.append('lyrics',lyricLines.join('\n'));
+  const r=await fetch($('cloudApiUrl').value.trim()||'/api/align',{method:'POST',body:form,signal:cloudAbortController.signal});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);
+  if(!Array.isArray(data.lines)||!data.lines.length)throw new Error('同期結果がありません。');
+  lines=data.lines.map((x,i)=>({text:lyricLines[i]||x.text||'',start:Number(x.start)||0,end:Number(x.end)||((Number(x.start)||0)+2)}));
+  selected=0;render();if(lines.length)choose(0);
+  status.textContent=`AI同期完了：${data.matched??lines.length}/${lines.length}行一致。${data.note||'タイミングを確認してください。'}`;
+ }catch(e){status.textContent=e.name==='AbortError'?'キャンセルしました。':'AI同期エラー：'+e.message}
+ finally{btn.disabled=false;$('cloudCancel').disabled=true;cloudAbortController=null}
+};
+
+</script></body></html>
